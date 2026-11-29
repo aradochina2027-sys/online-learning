@@ -2,6 +2,7 @@ from unittest.mock import Mock, patch
 
 import requests
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.core.cache import cache
 from django.test import TestCase, override_settings
 from rest_framework import status
@@ -20,6 +21,8 @@ class AuthenticatedTaskTestCase(APITestCase):
             username="task_test_user",
             password="TaskTestPassword2026!",
         )
+        self.user.groups.add(Group.objects.get(name="Admin"))
+
         access = RefreshToken.for_user(self.user).access_token
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
 

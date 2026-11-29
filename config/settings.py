@@ -15,7 +15,7 @@ DJANGO_ENV = os.getenv("DJANGO_ENV", "development").lower()
 if DJANGO_ENV not in ("development", "production"):
     raise ImproperlyConfigured("DJANGO_ENV має бути development або production.")
 
-# Секретний ключ зберігається поза кодом
+# Секретний ключ
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY")
 
 if not SECRET_KEY or SECRET_KEY == "your-secret-key-here":
@@ -41,9 +41,9 @@ ALLOWED_HOSTS = [
     if host.strip()
 ]
 
-if DJANGO_ENV == "production" and not ALLOWED_HOSTS:
+if DJANGO_ENV == "production" and (not ALLOWED_HOSTS or "*" in ALLOWED_HOSTS):
     raise ImproperlyConfigured(
-        "У production необхідно налаштувати DJANGO_ALLOWED_HOSTS."
+        "У production необхідно вказати конкретні DJANGO_ALLOWED_HOSTS."
     )
 
 
@@ -58,12 +58,14 @@ INSTALLED_APPS = [
     "rest_framework_simplejwt.token_blacklist",
     "drf_spectacular",
     "django_filters",
+    "corsheaders",
     "learning",
 ]
 
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -140,6 +142,9 @@ REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "rest_framework_simplejwt.authentication.JWTAuthentication",
     ],
+    "DEFAULT_RENDERER_CLASSES": [
+        "rest_framework.renderers.JSONRenderer",
+    ],
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 5,
     "DEFAULT_FILTER_BACKENDS": [
@@ -151,7 +156,7 @@ REST_FRAMEWORK = {
 }
 
 
-# Налаштування JWT
+# JWT-автентифікація
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=15),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
@@ -167,13 +172,13 @@ SIMPLE_JWT = {
 SPECTACULAR_SETTINGS = {
     "TITLE": "Online Learning Platform API",
     "DESCRIPTION": (
-        "API платформи онлайн-навчання для роботи з курсами, "
-        "уроками та JWT-автентифікацією."
+        "API платформи онлайн-навчання з JWT-автентифікацією, "
+        "рольовою авторизацією RBAC та налаштуваннями безпеки."
     ),
     "VERSION": "1.0.0",
     "COMPONENT_SPLIT_REQUEST": True,
     "SWAGGER_UI_SETTINGS": {
-        "persistAuthorization": True,
+        "persistAuthorization": False,
     },
 }
 
@@ -185,7 +190,7 @@ MEDIA_ROOT = BASE_DIR / "media"
 MAX_UPLOAD_SIZE = 5 * 1024 * 1024
 
 
-# Кешування для зовнішніх REST-запитів
+# Кешування зовнішніх REST-запитів
 CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
@@ -195,7 +200,7 @@ CACHES = {
 }
 
 
-# Налаштування зовнішнього REST-сервісу
+# Зовнішній REST-сервіс
 EXTERNAL_API_URL = os.getenv(
     "EXTERNAL_API_URL",
     "https://jsonplaceholder.typicode.com",
@@ -206,13 +211,78 @@ EXTERNAL_API_TIMEOUT = float(os.getenv("EXTERNAL_API_TIMEOUT", "5"))
 EXTERNAL_API_CACHE_TIMEOUT = int(os.getenv("EXTERNAL_API_CACHE_TIMEOUT", "300"))
 
 
-# Додаткові налаштування production
-if DJANGO_ENV == "production":
-    SESSION_COOKIE_SECURE = True
-    CSRF_COOKIE_SECURE = True
-    SECURE_CONTENT_TYPE_NOSNIFF = True
-    SECURE_SSL_REDIRECT = os.getenv("DJANGO_SECURE_SSL_REDIRECT", "true").lower() in (
-        "true",
-        "1",
-        "yes",
-    )
+# CORS — дозволені адреси клієнта
+CORS_ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv(
+        "DJANGO_CORS_ALLOWED_ORIGINS",
+        (
+            (
+                "http://localhost:3000,"
+                "http://127.0.0.1:3000,"
+                "http://localhost:5173,"
+                "http://127.0.0.1:5173"
+            )
+            if DJANGO_ENV == "development"
+            else ""
+        ),
+    ).split(",")
+    if origin.strip()
+]
+
+CORS_ALLOW_ALL_ORIGINS = False
+
+CORS_ALLOW_CREDENTIALS = False
+
+CORS_URLS_REGEX = r"^/api/.*$"
+
+CORS_PREFLIGHT_MAX_AGE = 600
+
+if DJANGO_ENV == "production" and any(
+    not origin.startswith("https://") for origin in CORS_ALLOWED_ORIGINS
+):
+    raise ImproperlyConfigured("У production дозволені лише HTTPS-адреси клієнта.")
+
+
+# CSRF — захист сесій та адміністративної панелі
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",")
+    if origin.strip()
+]
+
+CSRF_COOKIE_SAMESITE = "Lax"
+
+SESSION_COOKIE_SAMESITE = "Lax"
+
+SESSION_COOKIE_HTTPONLY = True
+
+
+# Захисні HTTP-заголовки
+SECURE_CONTENT_TYPE_NOSNIFF = True
+
+X_FRAME_OPTIONS = "DENY"
+
+SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
+
+SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin"
+
+
+# HTTPS та TLS
+IS_PRODUCTION = DJANGO_ENV == "production"
+
+SESSION_COOKIE_SECURE = IS_PRODUCTION
+
+CSRF_COOKIE_SECURE = IS_PRODUCTION
+
+SECURE_SSL_REDIRECT = IS_PRODUCTION and os.getenv(
+    "DJANGO_SECURE_SSL_REDIRECT", "true"
+).lower() in ("true", "1", "yes")
+
+SECURE_HSTS_SECONDS = (
+    int(os.getenv("DJANGO_HSTS_SECONDS", "3600")) if IS_PRODUCTION else 0
+)
+
+SECURE_HSTS_INCLUDE_SUBDOMAINS = False
+
+SECURE_HSTS_PRELOAD = False

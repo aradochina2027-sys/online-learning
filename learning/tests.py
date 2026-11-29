@@ -1,6 +1,7 @@
 import tempfile
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from rest_framework import status
@@ -19,6 +20,8 @@ class CourseAPITests(APITestCase):
             username="test_teacher",
             password="test_password",
         )
+        self.teacher.groups.add(Group.objects.get(name="Teacher"))
+
         access = RefreshToken.for_user(self.teacher).access_token
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
 
@@ -68,6 +71,8 @@ class LessonFileAPITests(APITestCase):
             username="lesson_teacher",
             password="test_password",
         )
+
+        self.teacher.groups.add(Group.objects.get(name="Teacher"))
 
         access = RefreshToken.for_user(self.teacher).access_token
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
