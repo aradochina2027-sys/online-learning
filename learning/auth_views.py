@@ -1,6 +1,7 @@
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import serializers, status
 from rest_framework.decorators import api_view, permission_classes
@@ -8,6 +9,8 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
+
+from .roles import assign_student_role, get_user_role
 
 User = get_user_model()
 
@@ -32,8 +35,11 @@ class RegisterSerializer(serializers.Serializer):
             raise serializers.ValidationError(exc.messages) from exc
         return value
 
+    @transaction.atomic
     def create(self, validated_data):
-        return User.objects.create_user(**validated_data)
+        user = User.objects.create_user(**validated_data)
+        assign_student_role(user)
+        return user
 
 
 @extend_schema(
@@ -45,6 +51,7 @@ class RegisterSerializer(serializers.Serializer):
                 "message": serializers.CharField(),
                 "id": serializers.IntegerField(),
                 "username": serializers.CharField(),
+                "role": serializers.CharField(),
             },
         )
     },
@@ -62,6 +69,7 @@ def register_user(request):
             "message": "Користувача успішно зареєстровано.",
             "id": user.pk,
             "username": user.username,
+            "role": get_user_role(user),
         },
         status=status.HTTP_201_CREATED,
     )
@@ -97,11 +105,12 @@ def logout_user(request):
 
         if str(token["user_id"]) != str(request.user.pk):
             return Response(
-                {"detail": "Токен не належить поточному користувачу."},
+                {"detail": ("Токен не належить поточному користувачу.")},
                 status=status.HTTP_403_FORBIDDEN,
             )
 
         token.blacklist()
+
     except TokenError:
         return Response(
             {"detail": "Недійсний або відкликаний refresh-токен."},
@@ -122,6 +131,7 @@ def logout_user(request):
                 "id": serializers.IntegerField(),
                 "username": serializers.CharField(),
                 "email": serializers.EmailField(),
+                "role": serializers.CharField(),
             },
         )
     }
@@ -134,5 +144,6 @@ def current_user(request):
             "id": request.user.pk,
             "username": request.user.username,
             "email": request.user.email,
+            "role": get_user_role(request.user),
         }
     )

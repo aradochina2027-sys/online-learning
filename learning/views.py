@@ -13,13 +13,15 @@ from rest_framework import (
     viewsets,
 )
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import (
-    IsAuthenticated,
-    IsAuthenticatedOrReadOnly,
-)
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
 from .models import BackgroundTask, Course, Lesson
+from .permissions import (
+    IsAdminRole,
+    IsTeacherOrAdminOrReadOnly,
+)
+from .roles import is_admin
 from .serializers import CourseSerializer, LessonSerializer
 from .tasks import start_courses_report
 
@@ -29,7 +31,7 @@ from .tasks import start_courses_report
         summary="Отримати список курсів",
         description=(
             "Повертає список навчальних курсів. "
-            "Підтримує фільтрацію за викладачем, пошук, "
+            "Підтримує фільтрацію, пошук, "
             "сортування та пагінацію."
         ),
     ),
@@ -39,24 +41,30 @@ from .tasks import start_courses_report
     ),
     create=extend_schema(
         summary="Створити курс",
-        description="Створює новий навчальний курс.",
+        description=(
+            "Доступно викладачам та адміністраторам. "
+            "Викладач може створювати лише власні курси."
+        ),
     ),
     update=extend_schema(
         summary="Оновити курс",
-        description="Повністю оновлює інформацію про курс.",
+        description=(
+            "Викладач може оновлювати власні курси. "
+            "Адміністратор може оновлювати всі курси."
+        ),
     ),
     partial_update=extend_schema(
         summary="Частково оновити курс",
-        description="Частково оновлює інформацію про курс.",
+        description="Потребує відповідної ролі та прав власника.",
     ),
     destroy=extend_schema(
         summary="Видалити курс",
-        description="Видаляє навчальний курс за його ID.",
+        description="Доступно власнику-викладачу або адміністратору.",
     ),
 )
 class CourseViewSet(viewsets.ModelViewSet):
     serializer_class = CourseSerializer
-    permission_classes = [IsAuthenticatedOrReadOnly]
+    permission_classes = [IsTeacherOrAdminOrReadOnly]
 
     queryset = (
         Course.objects.select_related("teacher").prefetch_related("lessons").all()
@@ -84,13 +92,46 @@ class CourseViewSet(viewsets.ModelViewSet):
 
     ordering = ["id"]
 
+    def perform_create(self, serializer):
+        user = self.request.user
+
+        if is_admin(user):
+            serializer.save()
+            return
+
+        teacher = serializer.validated_data["teacher"]
+
+        if teacher.pk != user.pk:
+            raise PermissionDenied(
+                "Викладач може створювати курси лише від свого імені."
+            )
+
+        serializer.save(teacher=user)
+
+    def perform_update(self, serializer):
+        user = self.request.user
+
+        if is_admin(user):
+            serializer.save()
+            return
+
+        teacher = serializer.validated_data.get(
+            "teacher",
+            serializer.instance.teacher,
+        )
+
+        if teacher.pk != user.pk:
+            raise PermissionDenied("Заборонено передавати курс іншому викладачеві.")
+
+        serializer.save(teacher=user)
+
 
 @extend_schema_view(
     list=extend_schema(
         summary="Отримати список уроків",
         description=(
             "Повертає список уроків. "
-            "Підтримує фільтрацію за курсом, пошук, "
+            "Підтримує фільтрацію, пошук, "
             "сортування та пагінацію."
         ),
     ),
@@ -101,30 +142,26 @@ class CourseViewSet(viewsets.ModelViewSet):
     create=extend_schema(
         summary="Створити урок",
         description=(
-            "Створює новий урок для навчального курсу. "
+            "Викладач може створювати уроки власних курсів. "
             "Підтримує завантаження PDF-файлу."
         ),
     ),
     update=extend_schema(
         summary="Оновити урок",
-        description=(
-            "Повністю оновлює інформацію про урок. " "Підтримує завантаження PDF-файлу."
-        ),
+        description="Потребує відповідної ролі та прав власника курсу.",
     ),
     partial_update=extend_schema(
         summary="Частково оновити урок",
-        description=(
-            "Частково оновлює інформацію про урок. " "Підтримує завантаження PDF-файлу."
-        ),
+        description="Потребує відповідної ролі та прав власника курсу.",
     ),
     destroy=extend_schema(
         summary="Видалити урок",
-        description="Видаляє урок за його ID.",
+        description="Доступно власнику курсу або адміністратору.",
     ),
 )
 class LessonViewSet(viewsets.ModelViewSet):
     serializer_class = LessonSerializer
-    permission_classes = [IsAuthenticatedOrReadOnly]
+    permission_classes = [IsTeacherOrAdminOrReadOnly]
 
     parser_classes = [
         parsers.MultiPartParser,
@@ -157,6 +194,30 @@ class LessonViewSet(viewsets.ModelViewSet):
 
     ordering = ["id"]
 
+    def perform_create(self, serializer):
+        user = self.request.user
+        course = serializer.validated_data["course"]
+
+        if not is_admin(user) and course.teacher_id != user.pk:
+            raise PermissionDenied(
+                "Викладач може створювати уроки лише у власних курсах."
+            )
+
+        serializer.save()
+
+    def perform_update(self, serializer):
+        user = self.request.user
+
+        course = serializer.validated_data.get(
+            "course",
+            serializer.instance.course,
+        )
+
+        if not is_admin(user) and course.teacher_id != user.pk:
+            raise PermissionDenied("Заборонено переносити урок до чужого курсу.")
+
+        serializer.save()
+
 
 class BackgroundTaskSerializer(serializers.ModelSerializer):
     class Meta:
@@ -181,18 +242,20 @@ class TaskAcceptedSerializer(serializers.Serializer):
 @extend_schema(
     summary="Запустити фонову генерацію звіту",
     description=(
-        "Створює задачу для генерації звіту про курси. "
+        "Доступно лише адміністратору. "
         "Повертає HTTP 202, не очікуючи завершення генерації."
     ),
     request=None,
     responses={
         202: TaskAcceptedSerializer,
+        401: OpenApiResponse(description="Необхідна автентифікація"),
+        403: OpenApiResponse(description="Недостатньо прав доступу"),
         503: OpenApiResponse(description="Фоновий виконавець недоступний"),
     },
     tags=["Фонові задачі"],
 )
 @api_view(["POST"])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAdminRole])
 def create_courses_report(request):
     task = start_courses_report()
 
@@ -218,15 +281,22 @@ def create_courses_report(request):
 @extend_schema(
     summary="Перевірити статус фонової задачі",
     description=(
-        "Повертає статус, результат або повідомлення " "про помилку фонової задачі."
+        "Доступно лише адміністратору. " "Повертає статус та результат фонової задачі."
     ),
-    responses={200: BackgroundTaskSerializer},
+    responses={
+        200: BackgroundTaskSerializer,
+        401: OpenApiResponse(description="Необхідна автентифікація"),
+        403: OpenApiResponse(description="Недостатньо прав доступу"),
+    },
     tags=["Фонові задачі"],
 )
 @api_view(["GET"])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAdminRole])
 def get_background_task(request, task_id):
-    task = get_object_or_404(BackgroundTask, id=task_id)
+    task = get_object_or_404(
+        BackgroundTask,
+        id=task_id,
+    )
 
     serializer = BackgroundTaskSerializer(task)
     return Response(serializer.data)

@@ -21,6 +21,14 @@ def custom_exception_handler(exc, context):
         error_type = "validation_error"
         detail = "Передані дані містять помилки."
 
+    elif status_code == 401:
+        error_type = "authentication_error"
+        detail = "Необхідна автентифікація. " "JWT-токен відсутній або недійсний."
+
+    elif status_code == 403:
+        error_type = "permission_denied"
+        detail = "Недостатньо прав для виконання цієї операції."
+
     elif status_code == 404:
         error_type = "not_found"
         detail = "Запитаний ресурс не знайдено."
