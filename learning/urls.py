@@ -5,8 +5,16 @@ from rest_framework_simplejwt.views import (
     TokenRefreshView,
 )
 
-from .auth_views import current_user, logout_user, register_user
+from .auth_views import (
+    current_user,
+    logout_user,
+    register_user,
+)
 from .external_views import external_posts
+from .oauth_views import (
+    github_callback,
+    github_login,
+)
 from .views import (
     CourseViewSet,
     LessonViewSet,
@@ -29,7 +37,7 @@ router.register(
 )
 
 urlpatterns = [
-    # JWT-автентифікація
+    # JWT authentication
     path(
         "auth/register/",
         register_user,
@@ -55,7 +63,18 @@ urlpatterns = [
         current_user,
         name="auth-me",
     ),
-    # Фонові задачі
+    # GitHub OAuth
+    path(
+        "auth/github/login/",
+        github_login,
+        name="github-login",
+    ),
+    path(
+        "auth/github/callback/",
+        github_callback,
+        name="github-callback",
+    ),
+    # Background tasks
     path(
         "tasks/reports/",
         create_courses_report,
@@ -66,12 +85,12 @@ urlpatterns = [
         get_background_task,
         name="get-background-task",
     ),
-    # Зовнішній REST API
+    # External REST API
     path(
         "external/posts/",
         external_posts,
         name="external-posts",
     ),
-    # Курси та уроки
+    # Courses and lessons
     path("", include(router.urls)),
 ]
