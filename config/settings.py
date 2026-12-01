@@ -66,6 +66,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "corsheaders.middleware.CorsMiddleware",
+    "learning.middleware.RequestSizeLimitMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -286,3 +287,72 @@ SECURE_HSTS_SECONDS = (
 SECURE_HSTS_INCLUDE_SUBDOMAINS = False
 
 SECURE_HSTS_PRELOAD = False
+
+
+# GitHub OAuth configuration
+GITHUB_CLIENT_ID = os.getenv("GITHUB_CLIENT_ID", "").strip()
+
+GITHUB_CLIENT_SECRET = os.getenv("GITHUB_CLIENT_SECRET", "").strip()
+
+GITHUB_REDIRECT_URI = os.getenv(
+    "GITHUB_REDIRECT_URI",
+    "" if IS_PRODUCTION else "http://127.0.0.1:8000/api/auth/github/callback/",
+).strip()
+
+GITHUB_OAUTH_TIMEOUT = 10
+
+GITHUB_OAUTH_STATE_TTL = 600
+
+
+# Stage 7 — Request validation and upload limits
+
+MAX_JSON_REQUEST_SIZE = 1 * 1024 * 1024
+
+MAX_MULTIPART_REQUEST_SIZE = 6 * 1024 * 1024
+
+DATA_UPLOAD_MAX_MEMORY_SIZE = 6 * 1024 * 1024
+
+FILE_UPLOAD_MAX_MEMORY_SIZE = 1 * 1024 * 1024
+
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 100
+
+DATA_UPLOAD_MAX_NUMBER_FILES = 1
+
+MAX_COURSE_DESCRIPTION_LENGTH = 10000
+
+MAX_LESSON_CONTENT_LENGTH = 50000
+
+
+# Stage 7 — Secure OAuth logging
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "filters": {
+        "hide_oauth_secrets": {
+            "()": "learning.logging_filters.OAuthSecretFilter",
+        },
+    },
+    "formatters": {
+        "django_server": {
+            "()": "django.utils.log.ServerFormatter",
+            "format": "[{server_time}] {message}",
+            "style": "{",
+        },
+    },
+    "handlers": {
+        "secure_server": {
+            "class": "logging.StreamHandler",
+            "level": "INFO",
+            "filters": ["hide_oauth_secrets"],
+            "formatter": "django_server",
+        },
+    },
+    "loggers": {
+        "django.server": {
+            "handlers": ["secure_server"],
+            "level": "INFO",
+            "propagate": False,
+        },
+    },
+}

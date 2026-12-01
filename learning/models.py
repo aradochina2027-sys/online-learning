@@ -105,9 +105,7 @@ class BackgroundTask(models.Model):
         blank=True,
     )
 
-    created_at = models.DateTimeField(
-        auto_now_add=True,
-    )
+    created_at = models.DateTimeField(auto_now_add=True)
 
     started_at = models.DateTimeField(
         null=True,
@@ -121,3 +119,30 @@ class BackgroundTask(models.Model):
 
     def __str__(self):
         return f"{self.id} - {self.status}"
+
+
+class GitHubAccount(models.Model):
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="github_account",
+    )
+
+    github_id = models.PositiveBigIntegerField(
+        unique=True,
+    )
+
+    github_username = models.CharField(
+        max_length=255,
+    )
+
+    created_at = models.DateTimeField(
+        auto_now_add=True,
+    )
+
+    updated_at = models.DateTimeField(
+        auto_now=True,
+    )
+
+    def __str__(self):
+        return f"GitHub: {self.github_username}"
