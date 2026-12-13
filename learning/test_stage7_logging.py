@@ -19,9 +19,11 @@ class OAuthLoggingTests(SimpleTestCase):
                     lineno=1,
                     msg='"%s" %s %s',
                     args=(
-                        f"GET /api/auth/github/{endpoint}/"
-                        "?code=secret-code&state=secret-state "
-                        "HTTP/1.1",
+                        (
+                            f"GET /api/auth/github/{endpoint}/"
+                            "?code=secret-code&state=secret-state "
+                            "HTTP/1.1"
+                        ),
                         200,
                         100,
                     ),
